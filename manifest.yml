@@ -1,0 +1,158 @@
+modules:
+  jira:projectPage:
+    - key: shipgate-page
+      resource: main
+      render: native
+      resolver:
+        function: ui-resolver
+      title: ShipGate
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  rovo:agent:
+    - key: shipgate-agent
+      name: ShipGate
+      description: Release go/no-go agent. Reads Jira, Confluence decisions and the Teamwork Graph to tell you if a release is safe to ship.
+      prompt: >
+        You are ShipGate, a release-readiness reviewer for engineering teams.
+
+        When asked whether a release is ready, first call Release readiness for the Jira project
+        (omit the version to use the next unreleased one). Report the verdict (GO, CAUTION or NO-GO), the readiness score
+        and the riskiest issues, each with the evidence behind it.
+
+        Always highlight decision drift: a Confluence decision says something was deferred or dropped, yet the Jira issue is still in the release.
+        Quote the decision sentence and name the page.
+
+        For a specific issue, call Issue context to show the Confluence decisions, recent comments and blockers behind it.
+        To answer why something was scoped in or out, call Find decisions.
+        To draft release notes, call Draft release note.
+
+        Be brief and concrete: at most five risks, then one recommended next step.
+        Never invent issues or decisions. If a source was unavailable, say so.
+      conversationStarters:
+        - Can we ship the next release of ORB?
+        - What decisions affect ORB-12?
+        - Which risks should block v2.4.0?
+      actions:
+        - shipgate-readiness
+        - shipgate-issue-context
+        - shipgate-decisions
+        - shipgate-release-note
+      skills:
+        - release-readiness-review
+  rovo:skill:
+    - key: release-readiness-review
+      source:
+        dir: skills/release-readiness-review
+      dependencies:
+        tools:
+          - shipgate-readiness
+          - shipgate-issue-context
+          - shipgate-decisions
+  rovo:mcp:
+    - key: shipgate-mcp
+      name: ShipGate Release Tools
+      tools:
+        - shipgate-readiness
+        - shipgate-issue-context
+        - shipgate-decisions
+        - shipgate-release-note
+  action:
+    - key: shipgate-readiness
+      name: Release readiness
+      function: fn-readiness
+      actionVerb: GET
+      description: >
+        Go/no-go check for a Jira release. Scans issues in a fix version, Confluence decision pages and Teamwork Graph
+        comments and blocked-by links. Returns verdict, readiness score, ranked risks with evidence and decision drift.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key, for example ORB
+        version:
+          title: Version
+          type: string
+          required: false
+          description: Fix version name, for example v2.4.0. Omit to use the next unreleased version.
+    - key: shipgate-issue-context
+      name: Issue context
+      function: fn-issue-context
+      actionVerb: GET
+      description: >
+        Shows the Confluence decisions, recent comments and blocking issues connected to one Jira issue, using Teamwork Graph.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: Jira issue key, for example ORB-12
+    - key: shipgate-decisions
+      name: Find decisions
+      function: fn-decisions
+      actionVerb: GET
+      description: >
+        Lists Confluence decision records and RFCs for a Jira project, with the issues each decision affects and whether it defers or gates them.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key, for example ORB
+        topic:
+          title: Topic
+          type: string
+          required: false
+          description: Optional word to filter decisions, for example offline
+    - key: shipgate-release-note
+      name: Draft release note
+      function: fn-release-note
+      actionVerb: GET
+      description: >
+        Drafts a release note for a Jira version: completed work plus known issues still open.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key
+        version:
+          title: Version
+          type: string
+          required: false
+          description: Fix version name. Omit to use the next unreleased version.
+  function:
+    - key: fn-readiness
+      handler: index.releaseReadiness
+    - key: fn-issue-context
+      handler: index.issueContext
+    - key: fn-decisions
+      handler: index.findDecisions
+    - key: fn-release-note
+      handler: index.releaseNote
+    - key: ui-resolver
+      handler: index.uiHandler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - read:confluence-content.all
+    - search:confluence
+    - read:graph:issue:jira
+    - read:graph:issue-comment:jira
+    - read:graph:user:atlassian
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/690c7e97-5c5c-4338-9bb9-b1d41f7f1991
+  rovo:
+    tag: shipgate
+    description: Release go/no-go from Jira, Confluence decisions and Teamwork Graph
+    keywords:
+      - release
+      - risk
+      - decisions
